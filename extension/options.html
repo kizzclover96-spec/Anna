@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Anna — setup</title>
+    <style>
+      body {
+        max-width: 420px;
+        margin: 48px auto;
+        padding: 0 16px;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #1c1c22;
+      }
+      h1 { font-size: 18px; margin-bottom: 4px; }
+      p.lead { font-size: 13px; color: #6b6b76; margin-top: 0; }
+      h2 {
+        font-size: 12.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #6b6b76;
+        margin: 26px 0 8px;
+      }
+      p.note { font-size: 12px; color: #6b6b76; line-height: 1.45; }
+      label { display: block; font-size: 12.5px; margin: 12px 0 4px; }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 9px 11px;
+        border-radius: 8px;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        font: inherit;
+        font-size: 13.5px;
+      }
+      input:focus { outline: none; border-color: #7a5cff; }
+      button {
+        margin-top: 20px;
+        padding: 10px 18px;
+        border: none;
+        border-radius: 8px;
+        background: #7a5cff;
+        color: #fff;
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      #saved {
+        margin-left: 10px;
+        font-size: 12.5px;
+        color: #2f9e5c;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Anna — setup</h1>
+    <p class="lead">This all stays on your device — nothing here leaves it except when a page-fill request goes to Gemini.</p>
+    <p class="note" style="margin-top: -6px;">If the Anna web app is open and connected, it pushes your profile and saved files here automatically. Use the fields below as a manual fallback, or to override what was synced.</p>
+
+    <h2>Gemini</h2>
+    <label for="api-key">Gemini API key</label>
+    <input id="api-key" type="password" placeholder="AIza…" autocomplete="off" />
+
+    <h2>Your info</h2>
+    <p class="note">Used only to match form fields against — Anna won't invent an answer that isn't backed by something here.</p>
+
+    <label for="name">Name</label>
+    <input id="name" type="text" autocomplete="off" />
+
+    <label for="age">Age</label>
+    <input id="age" type="text" autocomplete="off" />
+
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="off" />
+
+    <div>
+      <button id="save-btn">Save</button>
+      <span id="saved"></span>
+    </div>
+
+    <script src="options.js"></script>
+  </body>
+</html>

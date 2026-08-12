@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Anna</title>
+    <style>
+      body {
+        width: 300px;
+        margin: 0;
+        padding: 14px;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #1c1c22;
+      }
+      h1 { font-size: 14px; margin: 0 0 4px; }
+      p.sub { font-size: 12px; color: #6b6b76; margin: 0 0 12px; line-height: 1.4; }
+      button {
+        width: 100%;
+        padding: 9px 0;
+        border: none;
+        border-radius: 8px;
+        background: #7a5cff;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      button.secondary { background: rgba(0, 0, 0, 0.06); color: #1c1c22; margin-top: 6px; }
+
+      #status {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #33333d;
+        min-height: 20px;
+        white-space: pre-wrap;
+        line-height: 1.45;
+      }
+
+      #confirm-section { margin-top: 12px; }
+      #confirm-section h2 {
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #6b6b76;
+        margin: 0 0 6px;
+      }
+      .incoming-section { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(0, 0, 0, 0.08); }
+      .incoming-section h2 {
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #6b6b76;
+        margin: 0 0 6px;
+      }
+      #confirm-list {
+        max-height: 220px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .confirm-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        font-size: 12.5px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.03);
+      }
+      .confirm-row input { margin-top: 2px; }
+      .confirm-row .confirm-label { line-height: 1.4; }
+      .confirm-row .confirm-label strong { display: block; }
+
+      a { display: inline-block; margin-top: 8px; font-size: 11.5px; color: #7a5cff; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+    </style>
+  </head>
+  <body>
+    <h1>Anna</h1>
+    <p class="sub">Scans the form on this page and fills it in from what you've told her.</p>
+
+    <button id="fill-btn">Fill this page</button>
+    <div id="status"></div>
+
+    <div id="confirm-section" hidden>
+      <h2>Review before Anna does these</h2>
+      <div id="confirm-list"></div>
+      <button id="apply-confirmed-btn">Apply selected</button>
+      <button id="skip-confirmed-btn" class="secondary">Skip these</button>
+    </div>
+
+    <div class="incoming-section">
+      <h2>Incoming files</h2>
+      <p id="incoming-status" class="sub" style="margin: 0 0 6px;">—</p>
+      <button id="check-files-btn" class="secondary">Check now</button>
+    </div>
+
+    <a href="#" id="options-link">Set up your info &amp; API key</a>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

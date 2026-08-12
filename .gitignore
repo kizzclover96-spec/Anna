@@ -1,0 +1,16 @@
+@"
+node_modules/
+desktop/node_modules/
+dist/
+desktop/dist/
+.env
+.env.*
+"@ | Out-File -Encoding utf8 .gitignore
+
+
+node_modules/
+desktop/node_modules/
+dist/
+desktop/dist/
+.env
+.env.*

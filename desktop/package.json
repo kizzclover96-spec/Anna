@@ -1,0 +1,33 @@
+{
+  "name": "anna-companion-desktop",
+  "version": "1.0.0",
+  "description": "Anna floating companion — an always-on-top overlay that sits above every app on your desktop.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.anna.companion",
+    "productName": "Anna Companion",
+    "files": ["main.js", "preload.js", "renderer.js", "index.html", "styles.css", "icons/**/*"],
+    "win": {
+      "target": "nsis",
+      "icon": "icons/icon256.png",
+      "protocols": [
+        {
+          "name": "Anna Companion Protocol",
+          "schemes": ["anna"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
