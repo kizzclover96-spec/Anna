@@ -1,21 +1,17 @@
 // src/extensionBridge.ts
 //
-// The Anna web app is the source of truth for identity — the browser
-// extension shouldn't maintain its own separate idea of who the user
-// is. This is the one-way push that keeps them in sync: whenever the
-// profile changes here, or files get saved permanently in the
-// workspace, this tells the extension (if it's installed and this
-// origin is allowed to talk to it — see extension/manifest.json's
-// externally_connectable).
+// Anna web app -> Chrome extension bridge.
 //
-// Deliberately one-way and best-effort:
-//   - If the extension isn't installed, or VITE_ANNA_EXTENSION_ID
-//     isn't set, every call here just quietly resolves to `false`.
-//     Nothing in the app should treat this as an error.
-//   - Only file content that's actual text (created/edited in the
-//     workspace) is sent — real binary files (PDF/image) are listed
-//     by name so the extension at least knows they exist, but their
-//     bytes stay local to this tab. See extension/README.md for why.
+// The web app is the source of truth for the user's profile, authorized
+// files, and device session. The extension receives that information via
+// chrome.runtime.sendMessage.
+//
+// IMPORTANT:
+// - The extension ID comes from VITE_ANNA_EXTENSION_ID.
+// - The deployed Anna origin must be listed in the extension manifest's
+//   externally_connectable.matches.
+// - This bridge is intentionally best-effort. If the extension isn't
+//   installed, nothing in Anna should break.
 
 import type { UserProfile } from "./profile";
 
@@ -23,15 +19,21 @@ export interface ExtensionFilePayload {
   id: string;
   name: string;
   mimeType: string;
-  /** Present only for text content under the size cap below — this
-   *  is what lets the extension actually construct a File to upload. */
   content?: string;
 }
 
 export interface ExtensionDeviceCredentials {
   deviceId: string;
   deviceRowId: string | null;
+
+  // IMPORTANT:
+  // This MUST be:
+  // https://xcmiieahuxqywtjnesdk.supabase.co
+  //
+  // NOT:
+  // https://xcmiieahuxqywtjnesdk.supabase.co/rest/v1/
   supabaseUrl: string;
+
   supabaseAnonKey: string;
   accessToken: string;
   refreshToken: string;
@@ -41,35 +43,65 @@ export interface ExtensionDeviceCredentials {
 export interface ExtensionSyncPayload {
   profile: UserProfile | null;
   files: ExtensionFilePayload[];
-  /** Lets the extension act as this device's landing point for
-   *  incoming file transfers — see extension/background.js. `null`
-   *  clears whatever credentials the extension currently has (used on
-   *  sign-out, so a stale access token doesn't linger there). */
+
+  /**
+   * Current device/session credentials.
+   *
+   * null = signed out / clear extension credentials.
+   */
   device?: ExtensionDeviceCredentials | null;
 }
 
-// Keeps the runtime.sendMessage payload small — well under Chrome's
-// message size limits, and fast to send on every save.
-const MAX_FILE_CONTENT_LENGTH = 200_000; // ~200KB of text
+const MAX_FILE_CONTENT_LENGTH = 200_000;
 
-function getExtensionId(): string | undefined {
-  return import.meta.env.VITE_ANNA_EXTENSION_ID as string | undefined;
+interface ChromeRuntime {
+  sendMessage?: (
+    extensionId: string,
+    message: unknown,
+    callback?: (response: unknown) => void
+  ) => void;
 }
 
-// `chrome` only exists in Chromium browsers, and only carries
-// `runtime.sendMessage` for external callers when the extension's
-// manifest explicitly allows this origin. Everywhere else this is
-// just undefined — that's the expected, common case.
-function getChromeRuntime(): { sendMessage?: (...args: unknown[]) => void } | undefined {
-  return (window as unknown as { chrome?: { runtime?: { sendMessage?: (...args: unknown[]) => void } } })
-    .chrome?.runtime;
+function getExtensionId(): string | null {
+  const id = import.meta.env.VITE_ANNA_EXTENSION_ID as string | undefined;
+
+  if (!id || !id.trim()) {
+    return null;
+  }
+
+  return id.trim();
+}
+
+function getChromeRuntime(): ChromeRuntime | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const chromeObject = (
+    window as unknown as {
+      chrome?: {
+        runtime?: ChromeRuntime;
+      };
+    }
+  ).chrome;
+
+  return chromeObject?.runtime ?? null;
 }
 
 export function isExtensionBridgeConfigured(): boolean {
-  return Boolean(getExtensionId()) && Boolean(getChromeRuntime()?.sendMessage);
+  return Boolean(getExtensionId() && getChromeRuntime()?.sendMessage);
 }
 
-export function syncToExtension(payload: ExtensionSyncPayload): Promise<boolean> {
+/**
+ * Push the current Anna state to the extension.
+ *
+ * Returns:
+ *   true  -> extension acknowledged the message
+ *   false -> extension unavailable / blocked / not configured
+ */
+export function syncToExtension(
+  payload: ExtensionSyncPayload
+): Promise<boolean> {
   return new Promise((resolve) => {
     const extensionId = getExtensionId();
     const runtime = getChromeRuntime();
@@ -80,33 +112,97 @@ export function syncToExtension(payload: ExtensionSyncPayload): Promise<boolean>
     }
 
     try {
-      runtime.sendMessage(extensionId, { type: "ANNA_SYNC", payload }, (response: unknown) => {
-        // A missing extension / disallowed origin surfaces as
-        // chrome.runtime.lastError rather than a thrown error — that's
-        // an expected, silent case here, not something to log or show.
-        resolve(Boolean(response));
-      });
+      runtime.sendMessage(
+        extensionId,
+        {
+          type: "ANNA_SYNC",
+          payload,
+        },
+        (response: unknown) => {
+          // Chrome may expose an error through runtime.lastError.
+          // We intentionally don't throw because the extension is
+          // optional and should never break the Anna web app.
+          resolve(Boolean(response));
+        }
+      );
     } catch {
       resolve(false);
     }
   });
 }
 
-/** Trims an AnnaFile-shaped list down to what's safe and useful to
- *  hand the extension: text content when it's actually text and small
- *  enough, name-only otherwise. */
+/**
+ * Converts Anna's internal file objects into the smaller payload
+ * understood by the extension.
+ *
+ * Text files:
+ *   -> content is included if <= 200 KB
+ *
+ * PDFs/images:
+ *   -> only metadata is sent
+ *
+ * This prevents large binary files from being pushed through
+ * chrome.runtime.sendMessage.
+ */
 export function buildExtensionFilePayload(
-  files: { id: string; name: string; content: string; isImage: boolean; isPdf: boolean; readable: boolean }[]
+  files: {
+    id: string;
+    name: string;
+    content: string;
+    isImage: boolean;
+    isPdf: boolean;
+    readable: boolean;
+  }[]
 ): ExtensionFilePayload[] {
   return files.map((file) => {
     const canShareContent =
-      file.readable && !file.isImage && !file.isPdf && file.content.length <= MAX_FILE_CONTENT_LENGTH;
+      file.readable &&
+      !file.isImage &&
+      !file.isPdf &&
+      file.content.length <= MAX_FILE_CONTENT_LENGTH;
 
     return {
       id: file.id,
       name: file.name,
-      mimeType: file.isPdf ? "application/pdf" : file.isImage ? "image/*" : "text/plain",
+      mimeType: file.isPdf
+        ? "application/pdf"
+        : file.isImage
+          ? "image/*"
+          : "text/plain",
       content: canShareContent ? file.content : undefined,
     };
   });
+}
+
+/**
+ * Normalizes the Supabase URL before sending it to the extension.
+ *
+ * This protects against accidentally saving:
+ *
+ * https://xxx.supabase.co/rest/v1/
+ *
+ * instead of:
+ *
+ * https://xxx.supabase.co
+ */
+export function normalizeSupabaseUrl(url: string): string {
+  return url
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "")
+    .replace(/\/auth\/v1$/i, "");
+}
+
+/**
+ * Convenience helper for device credentials.
+ *
+ * Use this before calling syncToExtension().
+ */
+export function normalizeExtensionDeviceCredentials(
+  credentials: ExtensionDeviceCredentials
+): ExtensionDeviceCredentials {
+  return {
+    ...credentials,
+    supabaseUrl: normalizeSupabaseUrl(credentials.supabaseUrl),
+  };
 }

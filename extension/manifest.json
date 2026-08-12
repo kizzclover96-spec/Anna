@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Anna — Form Fill",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Anna scans the form on your current tab and fills it in from what you've told her — and lands files sent from your other devices right on this one.",
 
   "action": {
@@ -15,15 +15,22 @@
     "service_worker": "background.js"
   },
 
-  "permissions": ["activeTab", "scripting", "storage", "downloads", "alarms"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "downloads",
+    "alarms"
+  ],
 
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*",
-    "https://YOUR_PROJECT_REF.supabase.co/*"
+    "https://xcmiieahuxqywtjnesdk.supabase.co/*"
   ],
 
   "externally_connectable": {
     "matches": [
+      "https://anna-hazel.vercel.app/*",
       "http://localhost:5173/*",
       "http://localhost:4173/*"
     ]

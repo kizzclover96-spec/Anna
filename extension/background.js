@@ -30,6 +30,128 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === FILE_CHECK_ALARM) checkForIncomingFiles();
 });
 
+function normalizeText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/[^\w\s@.]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function findDeterministicAnswer(label, profile) {
+  const text = normalizeText(label);
+
+  if (!profile) return null;
+
+  // Full name
+  if (
+    /\b(full name|your name|applicant name|applicants name)\b/.test(text) ||
+    text === "name"
+  ) {
+    if (profile.name) {
+      return {
+        value: profile.name,
+        confidence: "high",
+        source: "personal",
+      };
+    }
+  }
+
+  // First name
+  if (
+    /\b(first name|given name|forename)\b/.test(text) &&
+    !/\blast name\b/.test(text)
+  ) {
+    if (profile.name) {
+      const firstName = profile.name.trim().split(/\s+/)[0];
+
+      return {
+        value: firstName,
+        confidence: "high",
+        source: "personal",
+      };
+    }
+  }
+
+  // Last name
+  if (
+    /\b(last name|surname|family name)\b/.test(text)
+  ) {
+    if (profile.name) {
+      const parts = profile.name.trim().split(/\s+/);
+
+      if (parts.length > 1) {
+        return {
+          value: parts[parts.length - 1],
+          confidence: "high",
+          source: "personal",
+        };
+      }
+    }
+  }
+
+  // Email
+  if (
+    /\b(email|e mail|email address)\b/.test(text)
+  ) {
+    if (profile.email) {
+      return {
+        value: profile.email,
+        confidence: "high",
+        source: "personal",
+      };
+    }
+  }
+
+  // Age
+  if (/\bage\b/.test(text)) {
+    if (profile.age !== undefined && profile.age !== null) {
+      return {
+        value: String(profile.age),
+        confidence: "high",
+        source: "personal",
+      };
+    }
+  }
+
+  return null;
+}
+
+
+function mustNeverGuess(label) {
+  const text = normalizeText(label);
+
+  const forbidden = [
+    "date of birth",
+    "birth date",
+    "dob",
+    "address",
+    "street",
+    "city",
+    "zip",
+    "postal",
+    "postal code",
+    "gender",
+    "sex",
+    "pronouns",
+    "signature",
+    "ssn",
+    "social security",
+    "passport",
+    "passport number",
+    "marital status",
+    "nationality",
+    "citizenship",
+    "tax id",
+    "tax number",
+    "iban",
+    "bank account",
+  ];
+
+  return forbidden.some((term) => text.includes(term));
+}
+
 // ── 1. Sync from the web app ───────────────────────────────────────
 
 chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
@@ -89,6 +211,36 @@ async function planActions(fields) {
     throw new Error("No Gemini API key set — open the extension's options page and add one.");
   }
 
+  const deterministicActions = [];
+  const unresolvedFields = [];
+
+  for (const field of fields) {
+    // Never guess sensitive fields.
+    if (mustNeverGuess(field.label)) {
+      unresolvedFields.push(field);
+      continue;
+    }
+
+    // Only deterministic matching for text/select fields.
+    if (field.kind === "text" || field.kind === "select") {
+      const answer = findDeterministicAnswer(field.label, annaProfile);
+
+      if (answer) {
+        deterministicActions.push({
+          type: field.kind === "select" ? "select" : "fill",
+          field: field.markerId,
+          value: answer.value,
+          confidence: answer.confidence,
+          source: answer.source,
+        });
+
+        continue;
+      }
+    }
+
+    unresolvedFields.push(field);
+  }
+
   const profileLines = annaProfile
     ? Object.entries(annaProfile)
         .filter(([, value]) => value)
@@ -105,7 +257,13 @@ async function planActions(fields) {
     )
     .join("\n");
 
-  const fieldLines = fields.map(describeFieldForPrompt).join("\n");
+  const fieldLines = unresolvedFields
+  .map(describeFieldForPrompt)
+  .join("\n");
+
+  if (unresolvedFields.length === 0) {
+    return deterministicActions;
+  }
 
   const prompt = [
     "You are Anna, planning how to fill in a form on the user's current web page.",
@@ -122,7 +280,10 @@ async function planActions(fields) {
     "- Only use information actually given below. Never invent a value.",
     "- If nothing supports a field, omit it from the array entirely rather than guessing.",
     "- For upload actions, only use a fileId from the authorized files list, and only ones marked \"(content available)\".",
-    "- For checkboxes and radios, still propose your best answer — the user reviews and confirms these before anything is applied, they are never applied automatically.",
+    "- Never guess personal or sensitive information.",
+    "- For checkboxes and radios, only propose an answer when the supplied profile/files clearly support it.",
+    "- If the supplied information does not clearly support the checkbox or radio answer, omit it.",
+    "- Never infer nationality, gender, marital status, legal status, medical information, financial information, or other sensitive facts.",
     "",
     "User profile:",
     profileLines || "(none provided)",
@@ -163,7 +324,12 @@ async function planActions(fields) {
     .replace(/```\s*$/i, "")
     .trim();
 
-  return JSON.parse(cleaned);
+ const geminiActions = JSON.parse(cleaned);
+
+  return [
+    ...deterministicActions,
+    ...geminiActions,
+  ];
 }
 
 function describeFieldForPrompt(field) {
@@ -187,15 +353,28 @@ function describeFieldForPrompt(field) {
 
 // ── 3. Landing files sent from other devices ───────────────────────
 
+function normalizeSupabaseUrl(url) {
+  return String(url || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "")
+    .replace(/\/auth\/v1$/i, "");
+}
+
 async function supabaseRest(path, credentials, { method = "GET", body } = {}) {
+  const baseUrl = normalizeSupabaseUrl(credentials.supabaseUrl);
+
   const headers = {
     apikey: credentials.supabaseAnonKey,
     Authorization: `Bearer ${credentials.accessToken}`,
     "Content-Type": "application/json",
   };
-  if (method !== "GET") headers.Prefer = "return=representation";
 
-  return fetch(`${credentials.supabaseUrl}${path}`, {
+  if (method !== "GET") {
+    headers.Prefer = "return=representation";
+  }
+
+  return fetch(`${baseUrl}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
