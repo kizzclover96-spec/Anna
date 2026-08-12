@@ -1,20 +1,13 @@
+
 // src/gemini.ts
 //
-// Anna's connection to Gemini Flash. Right now the only caller is the
-// screen-share form-fill flow, but this is written as a small, plain
-// client so any other Annastasis 15.3 feature can call the same
-// function later without a second integration.
+// Client-side Gemini interface for Anna.
 //
-// isGeminiAvailable() is the single place the "15.3 only" rule lives —
-// every caller checks it before doing anything else, so the gate can
-// never quietly drift out of sync between features.
+// IMPORTANT:
+// This file NEVER contains or accesses the Gemini API key.
+// The actual Gemini request is handled by /api/gemini on Vercel.
 
 import type { ModelOption } from "./models";
-
-// Swap this for whichever Gemini Flash model your API key has access
-// to (e.g. "gemini-2.0-flash", "gemini-1.5-flash").
-const GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 export function isGeminiAvailable(model: ModelOption): boolean {
   return model.version === "15.3";
@@ -29,8 +22,8 @@ export interface GeminiImagePart {
 interface GeminiCallOptions {
   prompt: string;
   image?: GeminiImagePart;
-  /** Steers Gemini toward answering with nothing but JSON. The
-   *  caller still has to parse/validate the result. */
+
+  /** Ask Gemini to return JSON. */
   jsonOnly?: boolean;
 }
 
@@ -41,58 +34,59 @@ export async function callGeminiFlash({
   image,
   jsonOnly,
 }: GeminiCallOptions): Promise<string> {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
-
-  if (!apiKey) {
-    throw new GeminiError(
-      "No Gemini API key is configured — set VITE_GEMINI_API_KEY in your .env file."
-    );
-  }
-
-  const parts: Record<string, unknown>[] = [{ text: prompt }];
-
-  if (image) {
-    parts.push({
-      inline_data: {
-        mime_type: image.mimeType,
-        data: image.base64,
-      },
-    });
-  }
-
-  const body: Record<string, unknown> = {
-    contents: [{ role: "user", parts }],
-  };
-
-  if (jsonOnly) {
-    body.generationConfig = { responseMimeType: "application/json" };
+  if (!prompt?.trim()) {
+    throw new GeminiError("Gemini needs a prompt.");
   }
 
   let response: Response;
 
   try {
-    response = await fetch(`${GEMINI_ENDPOINT}?key=${apiKey}`, {
+    response = await fetch("/api/gemini", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        prompt,
+        image,
+        jsonOnly,
+      }),
     });
   } catch {
-    throw new GeminiError("Couldn't reach Gemini — check your connection and try again.");
-  }
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
     throw new GeminiError(
-      `Gemini request failed (${response.status}): ${detail.slice(0, 300)}`
+      "Couldn't reach Anna's Gemini service — check your connection and try again."
     );
   }
 
-  const data = await response.json();
+  let data: unknown;
+
+  try {
+    data = await response.json();
+  } catch {
+    throw new GeminiError(
+      `Gemini service returned an invalid response (${response.status}).`
+    );
+  }
+
+  if (!response.ok) {
+    const message =
+      typeof data === "object" &&
+      data !== null &&
+      "error" in data &&
+      typeof (data as { error?: unknown }).error === "string"
+        ? (data as { error: string }).error
+        : `Gemini request failed (${response.status}).`;
+
+    throw new GeminiError(message);
+  }
 
   const text =
-    data?.candidates?.[0]?.content?.parts
-      ?.map((part: { text?: string }) => part.text ?? "")
-      .join("") ?? "";
+    typeof data === "object" &&
+    data !== null &&
+    "text" in data &&
+    typeof (data as { text?: unknown }).text === "string"
+      ? (data as { text: string }).text
+      : "";
 
   if (!text) {
     throw new GeminiError("Gemini returned an empty response.");
@@ -101,11 +95,14 @@ export async function callGeminiFlash({
   return text;
 }
 
-/** Strips ```json fences (or stray prose around them) so callers can
- *  JSON.parse the result safely. */
+/**
+ * Strips ```json fences (or stray prose around them)
+ * so callers can JSON.parse the result safely.
+ */
 export function cleanJsonResponse(text: string): string {
   return text
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/```\s*$/i, "")
     .trim();
 }
+

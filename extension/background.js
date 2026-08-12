@@ -19,7 +19,7 @@
 //      client) for files addressed to this device, downloads them via
 //      chrome.downloads, and marks them delivered.
 
-const GEMINI_MODEL = "gemini-2.0-flash";
+const GEMINI_MODEL = "gemini-3.1-flash-lite";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 const FILE_CHECK_ALARM = "anna-check-files";
