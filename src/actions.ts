@@ -115,6 +115,19 @@ const ASSIST_REQUEST_KEYWORDS = [
   "can you check this",
   "can you help me with this",
   "work through this with me",
+  "fill the form",
+  "fill the document",
+  "fill the question",
+  "fill this document",
+  "fill this question",
+  "fill this form",
+  "help me fill this",
+  "help me fill out this",
+  "help me fill in this",
+  "help me complete this",
+  "help me complete the form",
+  "fill it",
+  "fill it out"
 ];
 
 export function isAssistRequest(userText: string): boolean {
@@ -135,6 +148,22 @@ const OPEN_WORKSPACE_KEYWORDS = [
   "open up workspace",
   "go to the workspace",
   "go to workspace",
+  "open dashboard",
+  "open the dashboard",
+  "open your dashboard",
+  "open workplace",
+  "open the workplace",
+  "open your workplace",
+  "pull up workspace",
+  "pull up the workspace",
+  "pull up your workspace",
+  "pull up dashboard",
+  "pull up the dashboard",
+  "pull up workspace",
+  "pull up your workspace",
+  "pull up my workspace",
+  "pull up my workplace",
+  "pull up my dashboard",
 ];
 
 export function isOpenWorkspaceRequest(userText: string): boolean {
@@ -159,6 +188,7 @@ const ONE_ZERO_REPLIES = [
 const FIFTEEN_THREE_REPLIES = [
   "Yep. Share your screen and I'll take a look at the form. Once I understand the fields, I can help fill them in.",
   "Got you. Share your screen and I'll work through the form with you.",
+  "Sure thing. Share your screen and I'll help you fill out the form. But ensure you turn on my extention in the tab so i can manualy write if do things for you."
 ];
 
 
